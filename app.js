@@ -9,7 +9,7 @@ const BASE = [
 ];
 const HINT = {
   tag: 'Was steht heute an?', woche: 'Was steht diese Woche an?',
-  jahr: 'Was hast du dieses Jahr vor?', ideen: 'Was geht dir durch den Kopf?',
+  jahr: 'Dein Plan fürs Jahr?', ideen: 'Was fällt dir ein?',
 };
 const $ = s => document.querySelector(s);
 const main = $('#main'), editor = $('#editor'), box = $('#box');
@@ -40,7 +40,7 @@ const PICK = {
   film: ['Film', 'M3 5h18v14H3zM10 9l5 3-5 3z'], stern: ['Stern', 'M12 3.500l2.600 5.400 5.900.800-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.800z'],
 };
 for (const k in PICK) ICON['s-' + k] = PICK[k][1];
-Object.assign(ICON, { bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4' });
+Object.assign(ICON, { mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3', bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4' });
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const sheetIcon = s => icon(ICON[s.id] && BASE.some(b => b.id === s.id) ? s.id : PICK[s.icon] ? 's-' + s.icon : s.type);
 
@@ -138,6 +138,7 @@ function go(v) {
   render(); main.scrollTop = 0;
 }
 function render() {
+  micOff();
   if (view !== 'home' && view !== 'search' && view !== 'rueckblick' && !sheet(view)) view = 'home';
   main.className = view === 'home' ? 'home' : '';
   main.innerHTML = view === 'home' ? vHome() : view === 'search' ? vSearch() : view === 'rueckblick' ? vReview() : vSheet(sheet(view));
@@ -158,7 +159,8 @@ function drawNav() {
     + tab('home', icon('home'), 'Übersicht')
     + state.sheets.map(s => tab(s.id, sheetIcon(s), s.name, s.type === 'list' ? open(split(s).now) : 0, !BASE.some(b => b.id === s.id))).join('');
 }
-const composer = (hint, notes) => `<form id="add"><textarea id="new" rows="1" placeholder="${esc(hint)}" aria-label="${esc(hint)}" enterkeyhint="done"></textarea>
+const micBtn = sel => `<button type="button" class="mic" data-act="mic" data-id="${sel}" aria-pressed="false" aria-label="Einsprechen">${icon('mic')}</button>`;
+const composer = (hint, notes) => `<form id="add"><textarea id="new" rows="1" placeholder="${esc(hint)}" aria-label="${esc(hint)}" enterkeyhint="done"></textarea>${micBtn('#new')}
   <button class="plus" aria-label="${notes ? 'Notiz anlegen' : 'Eintragen'}">${icon('plus')}</button></form>`;
 
 function vHome() {
@@ -196,7 +198,7 @@ function vSheet(s) {
 function drawHead(s) {
   const p = split(s), l = step ? p.next : p.now, done = l.length - open(l);
   $('#when').textContent = (step ? 'ab ' : '') + when(s, step);
-  if (s.period) $('#new').placeholder = step ? { day: 'Was steht morgen an?', week: 'Was steht nächste Woche an?', year: 'Was hast du nächstes Jahr vor?' }[s.period] : HINT[s.id];
+  if (s.period) $('#new').placeholder = step ? { day: 'Was steht morgen an?', week: 'Was kommt danach?', year: 'Dein Plan fürs neue Jahr?' }[s.period] : HINT[s.id];
   $('#score').textContent = s.type === 'list' && l.length ? `${done}/${l.length}` : '';
   $('#score').title = `${done} von ${l.length} erledigt`;
   $('#bar').hidden = s.type === 'notes';
@@ -225,7 +227,7 @@ function list(s) {
     : `<p class="empty">${step ? `Für ${s.period === 'day' ? 'morgen' : s.period === 'week' ? 'nächste Woche' : begin('year', 1).getFullYear()} ist noch nichts geplant.` : 'Noch leer. Tippe oben deinen ersten Punkt ein.'}<br>Mehrere Zeilen auf einmal einfügen geht auch: Jede Zeile wird ein eigener Punkt.</p>`) + old;
 }
 const vSearch = () => `<header><button class="back" data-act="go" data-id="home" aria-label="Zurück zur Übersicht">${icon('back')}</button><div><h1>Suchen</h1></div></header>
-  <div class="dock"><input id="q" type="search" placeholder="In allen Sheets suchen" aria-label="In allen Sheets suchen" autocomplete="off" value="${esc(query)}"></div><div id="body"></div>`;
+  <div class="dock"><div class="field"><input id="q" type="search" placeholder="In allen Sheets suchen" aria-label="In allen Sheets suchen" autocomplete="off" value="${esc(query)}">${micBtn('#q')}</div></div><div id="body"></div>`;
 function hits() {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return '';
@@ -236,6 +238,7 @@ function hits() {
 /* ---------- Eintragen ---------- */
 const make = (s, text, st = 0, n = 0, due = 0) => ({ id: uid(), sheet: s.id, text, star: false, done: 0, due, sent: 0, start: startFor(s, due, st), made: Date.now() + n, edited: Date.now() });
 function add() {
+  micOff();
   const f = $('#new'), s = sheet(view === 'home' ? target : view), txt = f.value.trim();
   if (!txt) { if (s.type === 'notes' && view !== 'home') openEditor(make(s, ''), true); else f.focus(); return; }
   const parts = s.type === 'notes' ? [txt]
@@ -282,7 +285,7 @@ function openEditor(i, neu) {
 function drawEditor() {
   const { i } = ed, s = sheet(i.sheet);
   editor.innerHTML = `<div class="edtop"><button class="btn" data-act="edclose">Fertig</button><span></span>
-      <button data-act="edstar" aria-pressed="${i.star}" aria-label="Wichtig">${icon('star')}</button><button data-act="eddel" aria-label="Löschen">${icon('trash')}</button></div>
+      ${micBtn('#ed')}<button data-act="edstar" aria-pressed="${i.star}" aria-label="Wichtig">${icon('star')}</button><button data-act="eddel" aria-label="Löschen">${icon('trash')}</button></div>
     <textarea id="ed" aria-label="Text" placeholder="${s.type === 'notes' ? 'Erste Zeile ist die Überschrift' : 'Text'}">${esc(i.text)}</textarea>
     <label class="lbl" for="due">Erinnern am</label><div class="duebox"><input type="datetime-local" id="due" value="${i.due ? localISO(i.due) : ''}"><div id="duesend"></div></div>
     <p class="lbl">Liegt in</p><div class="chips" role="group" aria-label="Sheet wechseln">${state.sheets.map(x => `<button data-act="edmove" data-id="${esc(x.id)}" aria-pressed="${x.id === i.sheet}">${esc(x.name)}</button>`).join('')}</div>`;
@@ -297,6 +300,7 @@ function keep() { // neue Notiz erst speichern, wenn etwas drinsteht
   if (!ed.neu) save();
 }
 function closeEditor() { // sofort aufräumen, das close-Ereignis des Browsers kommt manchmal verspätet
+  micOff();
   const e = ed; ed = null;
   document.body.append(toastEl);
   if (editor.open) editor.close();
@@ -314,7 +318,7 @@ editor.addEventListener('input', e => {
 function show(html) { box.innerHTML = html; if (!box.open) box.showModal(); }
 function sheetForm(s) {
   show(`<form data-form="sheet" data-id="${esc(s?.id || '')}"><h2>${s ? 'Sheet bearbeiten' : 'Neues Sheet'}</h2>
-    <label class="lbl" for="sname">Name</label><input id="sname" maxlength="40" required autocomplete="off" placeholder="z. B. Einkaufen, Reisen, Projekte" value="${esc(s?.name || '')}">
+    <label class="lbl" for="sname">Name</label><div class="field"><input id="sname" maxlength="40" required autocomplete="off" placeholder="z. B. Einkaufen, Reisen, Projekte" value="${esc(s?.name || '')}">${micBtn('#sname')}</div>
     ${s ? '' : `<div class="kinds"><label><input type="radio" name="type" value="list" checked>${icon('list')}<strong>Liste</strong><small>zum Abhaken</small></label>
     <label><input type="radio" name="type" value="notes">${icon('notes')}<strong>Notizen</strong><small>zum Aufschreiben</small></label></div>`}
     <p class="lbl sym">Symbol</p><div class="picks">${['', ...Object.keys(PICK)].map(k => `<label title="${k ? PICK[k][0] : 'Standard'}"><input type="radio" name="icon" value="${k}" aria-label="${k ? PICK[k][0] : 'Standard'}" ${k === (s?.icon || '') ? 'checked' : ''}>${icon(k ? 's-' + k : s?.type || 'list')}</label>`).join('')}</div>
@@ -332,7 +336,7 @@ function toast(text, undo) {
   (editor.open ? editor : document.body).append(t); // sonst läge der Hinweis hinter dem offenen Fenster
   t.innerHTML = `<span>${esc(text)}</span>${undo ? '<button>Rückgängig</button>' : ''}`;
   if (undo) t.querySelector('button').onclick = () => { undo(); t.className = ''; };
-  t.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { t.className = ''; }, undo ? 6000 : 2200);
+  t.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { t.className = ''; }, undo ? 6000 : Math.max(2200, text.length * 65));
 }
 
 /* ---------- Sicherung ---------- */
@@ -391,7 +395,7 @@ const ACT = {
   close: () => box.close(), yes: () => { const f = yes; yes = null; box.close(); f?.(); },
   edclose: closeEditor,
   edstar: () => { ed.i.star = !ed.i.star; ed.i.edited = Date.now(); keep(); editor.querySelector('[data-act=edstar]').setAttribute('aria-pressed', ed.i.star); },
-  eddel: () => { const e = ed; ed = null; editor.close(); if (!e.neu) remove(e.i, e.i.text.trim() ? e.i.text : e.before); },
+  eddel: () => { micOff(); const e = ed; ed = null; editor.close(); if (!e.neu) remove(e.i, e.i.text.trim() ? e.i.text : e.before); },
   edmove: id => {
     const s = sheet(id), i = ed.i;
     if (i.sheet === id) return;
@@ -426,7 +430,7 @@ document.addEventListener('input', e => {
 /* ---------- Start ---------- */
 let today = dkey(new Date());
 function newDay() { // nach Mitternacht oder beim Zurückkommen auf den neuen Tag umstellen
-  if (today === dkey(new Date()) || ed || box.open || $('#new')?.value) return;
+  if (today === dkey(new Date()) || ed || box.open || mic || $('#new')?.value) return;
   today = dkey(new Date()); fresh.clear(); render();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) newDay(); });

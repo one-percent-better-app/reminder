@@ -1,6 +1,6 @@
 // Damit die App auch ohne Internet startet: neueste Version laden, nach 3 Sekunden oder offline die gespeicherte nehmen.
 const CACHE = 'klartext';
-const FILES = ['./', 'style.css', 'app.js', 'erinnern.js', 'rueckblick.js', 'start.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
+const FILES = ['./', 'style.css', 'app.js', 'erinnern.js', 'rueckblick.js', 'sprache.js', 'start.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
