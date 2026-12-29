@@ -238,6 +238,7 @@ function hits() {
 /* ---------- Eintragen ---------- */
 const make = (s, text, st = 0, n = 0, due = 0) => ({ id: uid(), sheet: s.id, text, star: false, done: 0, due, sent: 0, start: startFor(s, due, st), made: Date.now() + n, edited: Date.now() });
 function add() {
+  if (micFinish('#new', add)) return;
   micOff();
   const f = $('#new'), s = sheet(view === 'home' ? target : view), txt = f.value.trim();
   if (!txt) { if (s.type === 'notes' && view !== 'home') openEditor(make(s, ''), true); else f.focus(); return; }
@@ -331,12 +332,12 @@ function ask(title, text, label, fn) {
 }
 let tt;
 const toastEl = $('#toast');
-function toast(text, undo) {
+function toast(text, undo, label = 'Rückgängig', ms = 6000) {
   const t = toastEl;
-  (editor.open ? editor : document.body).append(t); // sonst läge der Hinweis hinter dem offenen Fenster
-  t.innerHTML = `<span>${esc(text)}</span>${undo ? '<button>Rückgängig</button>' : ''}`;
-  if (undo) t.querySelector('button').onclick = () => { undo(); t.className = ''; };
-  t.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { t.className = ''; }, undo ? 6000 : Math.max(2200, text.length * 65));
+  (editor.open ? editor : box.open ? box : document.body).append(t); // sonst läge der Hinweis hinter dem offenen Fenster
+  t.innerHTML = `<span>${esc(text)}</span>${undo ? `<button>${label}</button>` : ''}`;
+  if (undo) t.querySelector('button').onclick = () => { t.className = ''; undo(); };
+  t.className = 'on'; clearTimeout(tt); tt = setTimeout(() => { t.className = ''; }, undo ? ms : Math.max(2200, text.length * 65));
 }
 
 /* ---------- Sicherung ---------- */
@@ -388,12 +389,12 @@ const ACT = {
       save(); go('home');
     });
   },
-  menu: () => show(`<h2>Erinnerungen</h2><p>„Erinnere mich“ mit Datum dazuschreiben, und der Punkt landet auch in Apples Erinnerungen.</p>
-    <div class="stack gap"><button class="btn ghost" data-act="reminders">${linked() ? 'Verbindung ansehen' : 'Mit Erinnerungen verbinden'}</button></div><h2>Sicherung</h2><p>Deine Einträge liegen nur auf diesem Gerät. Speichere ab und zu eine Sicherung, damit nichts verloren geht.</p>
+  menu: () => show(`<h2>Erinnerungen und Einsprechen</h2><p>„Erinnere mich“ mit Datum dazuschreiben, und der Punkt landet auch in Apples Erinnerungen.</p>
+    <div class="stack gap"><button class="btn ghost" data-act="reminders">${linked() ? 'Verbindung ansehen' : 'Mit Erinnerungen verbinden'}</button><button class="btn ghost" data-act="talk">Einsprechen einrichten</button></div><h2>Sicherung</h2><p>Deine Einträge liegen nur auf diesem Gerät. Speichere ab und zu eine Sicherung, damit nichts verloren geht.</p>
     <div class="stack"><button class="btn" data-act="backup">Sicherung speichern</button><button class="btn ghost" data-act="restore">Sicherung zurückholen</button><button class="btn ghost" data-act="close">Schließen</button></div>`),
   backup, restore: () => $('#file').click(),
   close: () => box.close(), yes: () => { const f = yes; yes = null; box.close(); f?.(); },
-  edclose: closeEditor,
+  edclose: () => { if (!micFinish('#ed', closeEditor)) closeEditor(); },
   edstar: () => { ed.i.star = !ed.i.star; ed.i.edited = Date.now(); keep(); editor.querySelector('[data-act=edstar]').setAttribute('aria-pressed', ed.i.star); },
   eddel: () => { micOff(); const e = ed; ed = null; editor.close(); if (!e.neu) remove(e.i, e.i.text.trim() ? e.i.text : e.before); },
   edmove: id => {

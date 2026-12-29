@@ -1,76 +1,113 @@
 'use strict';
-/* Einsprechen: Das Mikrofon neben einem Feld schreibt mit. Die Erkennung kommt vom Browser (auf dem iPhone von Apple). */
-const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-let mic = null;       // laufende Aufnahme { rec, field, before, after, on, timer }
-// Web-Apps auf dem iPhone-Homebildschirm können oft nicht mitschreiben, teils ohne Fehlermeldung.
-// Klappt es nicht, öffnet der Knopf eine Woche lang gleich die Tastatur (mit deren Mikrofon), danach neuer Versuch.
-const MIC = 'klartext-mikro';
-let micBroken = !Speech || Date.now() - Number(localStorage.getItem(MIC)) < 7 * 864e5;
+/* Einsprechen: Das Mikrofon neben einem Feld nimmt auf, danach wird die Aufnahme in Text umgewandelt.
+   Umgewandelt wird bei Groq, über eine eigene Zwischenstelle bei Supabase (server/einsprechen). */
+const TALK_URL = 'https://ywbkeoamebriikwabzif.supabase.co/functions/v1/einsprechen';
+const CODE = 'klartext-code'; // Zugangscode, liegt nur auf diesem Gerät
+const MAX_TALK = 5 * 60e3;
+let mic = null; // { field, sel, phase: 'start' | 'rec' | 'send', stream, rec, then, timer }
+localStorage.removeItem('klartext-mikro'); // Rest der ersten Fassung
 
 function drawMics() {
   document.querySelectorAll('[data-act=mic]').forEach(b => {
-    const on = !!mic?.on && $(b.dataset.id) === mic.field;
-    b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Aufnahme beenden' : 'Einsprechen');
+    const mine = mic && $(b.dataset.id) === mic.field, p = mine ? mic.phase : '';
+    b.setAttribute('aria-pressed', p === 'rec'); b.setAttribute('aria-busy', p === 'start' || p === 'send');
+    b.setAttribute('aria-label', p === 'rec' ? 'Aufnahme beenden' : p === 'send' ? 'Wird umgewandelt' : 'Einsprechen');
   });
 }
-function micOff() { // sofort beenden, danach wird nichts mehr geschrieben
+const release = m => { clearTimeout(m.timer); m.stream?.getTracks().forEach(t => t.stop()); };
+function micOff() { // Aufnahme verwerfen
   if (!mic) return;
-  const m = mic; mic = null; clearTimeout(m.timer);
-  try { m.rec.abort(); } catch { /* war schon aus */ }
-  drawMics();
+  const m = mic; mic = null;
+  if (m.rec?.state === 'recording') m.rec.stop();
+  release(m); drawMics();
 }
-function micHelp(field) {
-  field.focus();
-  toast('Tippe jetzt auf das Mikrofon deiner Tastatur und sprich los.');
+function micEnd() { // Aufnahme beenden und umwandeln
+  if (mic?.phase !== 'rec') return;
+  clearTimeout(mic.timer); mic.phase = 'send'; drawMics(); mic.rec.stop();
 }
-function micStart(field) {
+// Wer während der Aufnahme schon auf „Plus“ oder „Fertig“ tippt: erst umwandeln, dann weitermachen
+function micFinish(sel, then) {
+  if (!mic || mic.sel !== sel || mic.phase === 'start') return false;
+  mic.then = then; micEnd(); return true;
+}
+async function micStart(sel) {
   micOff();
-  if (micBroken) return micHelp(field);
-  field.blur(); // Tastatur zu, sie wird beim Sprechen nicht gebraucht
-  const rec = new Speech(), at = field.selectionStart ?? field.value.length;
-  // Im großen Textfeld an der Schreibmarke weiter, sonst hinten anhängen
-  const cut = field.id === 'ed' && at > 0 ? at : field.value.length;
-  const m = mic = { rec, field, before: field.value.slice(0, cut), after: field.value.slice(cut), on: true };
-  const mine = () => mic === m && field.isConnected && (!field.closest('dialog') || field.closest('dialog').open);
-  const fail = () => {
-    micBroken = true; localStorage.setItem(MIC, Date.now()); micOff();
-    toast('Mitschreiben klappt hier nicht. Tippe noch mal auf das Mikrofon, dann öffnet sich die Tastatur.');
-  };
-  rec.lang = 'de-DE'; rec.continuous = true; rec.interimResults = true;
-  const wait = (ms, fn) => { clearTimeout(m.timer); m.timer = setTimeout(() => { if (mic === m) fn(); }, ms); };
-  wait(30000, fail); // springt gar nicht an (Zeit für die Frage nach der Erlaubnis lassen)
-  rec.onaudiostart = () => wait(10000, fail); // nimmt auf, liefert aber nichts
-  rec.onresult = e => {
-    clearTimeout(m.timer);
-    if (!mine()) return micOff();
-    const said = [...e.results].map(r => r[0].transcript.trim()).filter(Boolean).join(' ');
-    if (!said) return;
-    const gap = m.before && !/\s$/.test(m.before) ? ' ' : '', tail = m.after && !/^\s/.test(m.after) ? ' ' : '';
-    const big = !m.before.trim() ? said[0].toUpperCase() + said.slice(1) : said;
-    const max = field.maxLength > 0 ? field.maxLength : Infinity;
-    field.value = (m.before + gap + big + tail + m.after).slice(0, max);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    if (!m.after) field.scrollTop = field.scrollHeight;
-  };
-  rec.onerror = e => {
+  if (!localStorage.getItem(CODE)) return talkSetup();
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('Dieser Browser kann nicht aufnehmen.');
+  const field = $(sel), m = mic = { field, sel, phase: 'start' };
+  field.blur(); drawMics();
+  try { m.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) {
     if (mic !== m) return;
-    if (e.error === 'service-not-allowed' || e.error === 'language-not-supported') return fail();
-    const msg = { 'not-allowed': 'Das Mikrofon ist nicht erlaubt. Erlaube es in den Einstellungen.', network: 'Zum Einsprechen brauchst du gerade Internet.', 'no-speech': 'Ich habe nichts gehört. Tippe noch mal auf das Mikrofon.', 'audio-capture': 'Ich finde kein Mikrofon.' }[e.error];
-    micOff(); if (msg) toast(msg);
-  };
-  rec.onend = () => { if (mic === m) { clearTimeout(m.timer); mic = null; drawMics(); } };
-  drawMics();
-  try { rec.start(); } catch { fail(); }
+    micOff();
+    return toast(e.name === 'NotAllowedError' ? 'Das Mikrofon ist nicht erlaubt. Erlaube es in den Einstellungen.' : 'Ich finde kein Mikrofon.');
+  }
+  if (mic !== m) return release(m);
+  const type = ['audio/mp4', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)), parts = [];
+  try {
+    m.rec = new MediaRecorder(m.stream, { mimeType: type, audioBitsPerSecond: 48000 });
+    m.rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    m.rec.onstop = () => {
+      release(m);
+      if (mic !== m) return;
+      m.phase = 'send'; drawMics();
+      m.blob = new Blob(parts, { type: (m.rec.mimeType || type || 'audio/mp4').split(';')[0] });
+      transcribe(m);
+    };
+    m.rec.start();
+  } catch { micOff(); return toast('Die Aufnahme hat nicht geklappt.'); }
+  m.phase = 'rec'; m.timer = setTimeout(micEnd, MAX_TALK); drawMics();
 }
-ACT.mic = sel => {
-  const field = $(sel);
-  if (!mic?.on || mic.field !== field) return micStart(field);
-  mic.on = false; clearTimeout(mic.timer); // die letzten Worte kommen noch nach
-  try { mic.rec.stop(); } catch { micOff(); }
-  drawMics();
-};
-// Wer selbst weitertippt, beendet die Aufnahme. Sonst würde das Getippte überschrieben.
-document.addEventListener('input', e => { if (e.isTrusted && mic && e.target === mic.field) micOff(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) micOff(); });
-box.addEventListener('close', micOff);
-editor.addEventListener('close', () => { if (!editor.open) micOff(); });
+async function transcribe(m) {
+  let status = 0, d = {};
+  try {
+    const r = await fetch(TALK_URL, {
+      method: 'POST', body: m.blob, signal: AbortSignal.timeout(60000),
+      headers: { 'Content-Type': m.blob.type, 'x-code': encodeURIComponent(localStorage.getItem(CODE) || '') },
+    });
+    status = r.status; d = await r.json();
+  } catch { /* offline oder Zeit abgelaufen: status bleibt 0 */ }
+  if (mic !== m) return;
+  mic = null; drawMics();
+  if (status === 200 && typeof d.text === 'string') {
+    if (!d.text) return toast('Ich habe nichts gehört. Versuch es noch mal.');
+    if (!m.field.isConnected) return;
+    write(m.field, d.text); m.then?.(); return;
+  }
+  if (status === 401) { localStorage.removeItem(CODE); return talkSetup('Der Code stimmt nicht. Gib ihn bitte noch mal ein.'); }
+  const again = () => { micOff(); if (!m.field.isConnected) return; m.then = null; mic = m; drawMics(); transcribe(m); };
+  toast({ 0: 'Zum Umwandeln brauchst du Internet.', 429: 'Die Gratis-Menge ist gerade aufgebraucht. Versuch es später.', 503: 'Das Einsprechen ist noch nicht fertig eingerichtet.', 413: 'Die Aufnahme ist zu lang.' }[status]
+    || 'Das Umwandeln hat nicht geklappt.', again, 'Nochmal', 20000);
+}
+function write(f, text) {
+  // Kurze Einträge ohne Punkt am Ende: „Fußball kaufen“ statt „Fußball kaufen.“
+  if (f.id !== 'ed' && !/[.!?]\s/.test(text)) text = text.replace(/\.$/, '');
+  const cut = f.id === 'ed' && f.selectionStart > 0 ? f.selectionStart : f.value.length;
+  const a = f.value.slice(0, cut), b = f.value.slice(cut);
+  const head = a + (a && !/\s$/.test(a) ? ' ' : '') + text;
+  f.value = (head + (b && !/^\s/.test(b) ? ' ' : '') + b).slice(0, f.maxLength > 0 ? f.maxLength : undefined);
+  if (f.id === 'ed') f.setSelectionRange(head.length, head.length);
+  f.dispatchEvent(new Event('input', { bubbles: true }));
+  if (!b) f.scrollTop = f.scrollHeight;
+}
+function talkSetup(note) {
+  if (editor.open) closeEditor();
+  show(`<h2>Einsprechen einrichten</h2><p>${note || 'Das machst du auf jedem Gerät nur einmal. Gib den Zugangscode ein, den du dir bei Supabase ausgedacht hast.'}</p>
+    <label class="lbl" for="scode">Zugangscode</label><input id="scode" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="tip">Deine Aufnahme geht zum Umwandeln an den Dienst Groq. Die App speichert sie nicht.</p>
+    <div class="act"><button class="btn ghost" data-act="close">Abbrechen</button><button class="btn" data-act="talksave">Speichern</button></div>`);
+}
+Object.assign(ACT, {
+  mic: sel => {
+    if (mic && mic.sel === sel && mic.field.isConnected) { if (mic.phase === 'rec') micEnd(); return; }
+    micStart(sel);
+  },
+  talk: () => talkSetup(),
+  talksave: () => {
+    const c = $('#scode').value.trim();
+    if (!c) return $('#scode').focus();
+    localStorage.setItem(CODE, c); box.close(); toast('Gespeichert. Tippe jetzt auf das Mikrofon.');
+  },
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) micEnd(); });
+box.addEventListener('close', () => { if (mic?.sel === '#sname') micOff(); });

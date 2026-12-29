@@ -57,6 +57,9 @@ input:not([type=radio]):focus { border-color: var(--red); }
 .mic { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 9px; color: var(--dim); }
 #add .mic { margin: 3px 0; }
 .mic[aria-pressed=true] { background: var(--red); color: var(--bg); animation: hear 1.2s infinite; }
+.mic[aria-busy=true] .i { animation: busy .8s infinite alternate; color: var(--red); }
+@keyframes busy { to { opacity: .25; } }
+#box .tip { margin: 12px 0 0; font-size: 14px; }
 @keyframes hear { from { box-shadow: 0 0 0 0 #ff2238b3; } to { box-shadow: 0 0 0 10px transparent; } }
 .field { position: relative; }
 .field input:not([type=radio]) { padding-right: 56px; }
