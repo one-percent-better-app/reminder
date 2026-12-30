@@ -1,9 +1,9 @@
 'use strict';
-/* Rückblick: was in einer Woche geschafft wurde. Sonntags und montags steht er in der Übersicht oben. */
+/* Rückblick: was in einer Woche geschafft wurde. Sonntags und montags steht er bei „Heute“ weiter oben. */
 let back = 0; // 0 = diese Woche, -1 = letzte Woche
 const reviewDay = () => [0, 1].includes(new Date().getDay());
 const reviewTile = () => `<button class="tile review" data-act="review">${icon('back')}<span><strong>Rückblick</strong><small>${new Date().getDay() === 1 ? 'Das hast du letzte Woche geschafft' : 'Das hast du diese Woche geschafft'}</small></span></button>`;
-const vReview = () => `<header><button class="back" data-act="go" data-id="home" aria-label="Zurück zur Übersicht">${icon('back')}</button><div><p class="when" id="when"></p><h1>Rückblick</h1></div></header>
+const vReview = () => `<header><button class="back" data-act="go" data-id="home" aria-label="Zurück zu Heute">${icon('back')}</button><div><p class="when" id="when"></p><h1>Rückblick</h1></div></header>
   <div class="dock seg" role="group" aria-label="Woche"><button data-act="week" data-id="-1">Woche davor</button><button data-act="week" data-id="1" id="later">Woche danach</button></div><div id="body"></div>`;
 function review() {
   const wk = { period: 'week' }, a = begin('week', back), b = begin('week', back + 1);
@@ -16,7 +16,7 @@ function review() {
   const still = back === 0 ? open(split(sheet('woche')).now) : 0;
   return `<p class="sum"><b>${done.length}</b> ${done.length === 1 ? 'Punkt' : 'Punkte'} geschafft</p>${strip}
     ${notes.length || still ? `<p class="facts">${[notes.length ? `${notes.length} neue ${notes.length === 1 ? 'Notiz' : 'Notizen'}` : '', still ? `${still} ${still === 1 ? 'Punkt' : 'Punkte'} für diese Woche noch offen` : ''].filter(Boolean).join(', ')}</p>` : ''}
-    ${done.length ? days.filter(x => x.l.length).map(x => `<h2 class="day">${fmt(x.d, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><ul class="did">${x.l.map(i => `<li>${icon('check')}<span>${esc(first(i.text))}</span><small>${esc(sheet(i.sheet).name)}</small></li>`).join('')}</ul>`).join('')
+    ${done.length ? days.filter(x => x.l.length).map(x => `<h2 class="day">${fmt(x.d, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><ul class="did">${x.l.map(i => `<li>${icon('check')}<span>${esc(first(i.text))}</span>${i.sheet === 'tag' ? '' : `<small>${esc(sheet(i.sheet).name)}</small>`}</li>`).join('')}</ul>`).join('')
       : '<p class="empty">In dieser Woche ist noch nichts abgehakt.</p>'}`;
 }
 Object.assign(ACT, {

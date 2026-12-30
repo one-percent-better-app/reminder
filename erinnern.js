@@ -34,9 +34,9 @@ function readReminder(input, plus = 0, now = new Date()) {
   const wd = take(`(?:am\\s+|nächsten\\s+|diesen\\s+)?(${TAGE.join('|')})(abend)?`);
   if (m = take('(?:am\\s+|den\\s+)?(\\d{1,2})\\.\\s?(\\d{1,2})\\.?(\\d{4}|\\d\\d)?')) date(m[1], m[2] - 1, m[3]);
   else if (m = take(`(?:am\\s+|den\\s+)?(\\d{1,2})\\.?\\s+(${MONATE.join('|')})(?:\\s+(\\d{4}))?`)) date(m[1], MONATE.indexOf(m[2].toLowerCase()), m[3]);
-  else if (take('übermorgen')) day = at(2);
-  else if (take('morgen')) day = at(1);
-  else if (take('heute')) day = at(0);
+  else if (take('übermorgen')) day = at(2, day || now); // „morgen in 2 Wochen“ zählt zusammen
+  else if (take('morgen')) day = at(1, day || now);
+  else if (take('heute')) day = day || at(0);
 
   const part = take('(?:am\\s+)?(früh|morgens|vormittags?|mittags?|nachmittags?|abends?)');
   const p = part ? part[1].toLowerCase() : wd?.[2] ? 'abend' : '';
@@ -57,9 +57,65 @@ function readReminder(input, plus = 0, now = new Date()) {
     due = +set(at(plus));
     if (due <= now) due = +set(at(1));
   }
-  const text = t.replace(/\s+([,.;:!?])/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.;:!?–-]+|[\s,;:–-]+$/g, '').replace(/[,;:.]+([.!?])/g, '$1')
-    .replace(/^(?:an|daran|dass)\s+/i, '').trim();
+  const text = tidy(t).replace(/^(?:an|daran|dass)\s+/i, '').trim();
   return { text: text ? text[0].toUpperCase() + text.slice(1) : 'Erinnerung', due: gone ? 0 : due, gone };
+}
+
+const tidy = t => { // Lücken und übrige Satzzeichen nach dem Herausnehmen
+  t = t.replace(/\s+([,.;:!?])/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.;:!?–-]+|[\s,;:–-]+$/g, '').replace(/[,;:.]+([.!?])/g, '$1');
+  return /^[^.!?]*\.$/.test(t) ? t.slice(0, -1) : t;
+};
+
+/* Datum ohne „Erinnere mich“: null oder { text, start }. Uhrzeiten bleiben im Text stehen.
+   Lange Texte und „jeden Freitag“, „ab morgen“ und Ähnliches bleiben unverändert, wo sie sind. */
+function readDay(input, now = new Date()) {
+  if (input.length > 300) return null;
+  const t = ` ${input.trim().replace(/^(?:(?:ähm?|öhm?|hm+|also|okay|ok)[\s,.]+)+/i, '')} `, at = (add, d = now) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + add);
+  const find = re => {
+    const m = t.match(new RegExp('\\s' + re + '(?=[\\s,.;:!?])', 'i'));
+    return m && { m, a: m.index, b: m.index + m[0].length, before: (t.slice(0, m.index).match(/(\S+)\s*$/)?.[1] || '').toLowerCase() };
+  };
+  const hits = [], hit = (f, day) => { if (f && day) hits.push(f); return f && day ? day : null; };
+  const full = (d, mo, y) => {
+    const x = new Date(y ? (+y < 100 ? 2000 + +y : +y) : now.getFullYear(), mo, d);
+    if (x.getMonth() !== mo || x.getDate() !== +d) return null;
+    if (x < at(0)) { if (y) return null; x.setFullYear(x.getFullYear() + 1); }
+    return x;
+  };
+  let f, day = null;
+  if (f = find('(\\d{1,2})\\.\\s?(\\d{1,2})(?:\\.(\\d{4}|\\d\\d)?)?')) {
+    if (/\.$/.test(f.m[0]) || f.m[3] || t[f.b] === '.' || /^(am|den|bis|zum|für)$/.test(f.before)) day = hit(f, full(f.m[1], f.m[2] - 1, f.m[3]));
+  }
+  if (!day && (f = find(`(\\d{1,2})\\.?\\s+(${MONATE.join('|')})(?:\\s+(\\d{4}))?`))) day = hit(f, full(f.m[1], MONATE.indexOf(f.m[2].toLowerCase()), f.m[3]));
+  if (!day) {
+    if (f = find(`in\\s+(\\d{1,3}|${Object.keys(ZAHL).join('|')})\\s+(tag(?:en)?|wochen?)`)) day = hit(f, at((ZAHL[f.m[1].toLowerCase()] || +f.m[1]) * (/^w/i.test(f.m[2]) ? 7 : 1)));
+    const week = !day && find('nächste[rn]?\\s+woche');
+    if (week) day = hit(week, begin('week', 1, now));
+    const wd = find(`(${TAGE.join('|')})(abend|morgen|früh|mittag|nachmittag)?`);
+    if (wd && (!day || week)) {
+      const n = TAGE.indexOf(wd.m[1].toLowerCase());
+      day = hit(wd, week ? at((n + 6) % 7, day) : at((n - now.getDay() + 6) % 7 + 1));
+    } else if (!wd) {
+      const h = find('heute'), ue = find('übermorgen'), mo = find('morgen');
+      if (h) day = hit(h, day || at(0));
+      else if (ue) day = hit(ue, at(2, day || now));
+      else if (mo && !/^(am|guten|schönen|diesen)$/.test(mo.before)) day = hit(mo, at(1, day || now));
+    }
+  }
+  if (!day || hits.some(h => /^(jede[nrs]?|ab|vor|nach|seit|von|vom|letzte[nrs]?)$/.test(h.before))) return null;
+  let text = t;
+  if (!hits.some(h => /^(für|bis|zum)$/.test(h.before))) {
+    const lead = new RegExp(`(?:\\s(?:am|den|diesen|nächsten|kommenden))?(?:\\s(?:${TAGE.join('|')}),?(?:\\s(?:dem|den))?)?\\s*$`, 'i'); // „am Dienstag, dem“ davor
+    for (const h of hits.sort((x, y) => y.a - x.a)) { // von hinten, damit die Stellen stimmen
+      const tail = h.m[2] && TAGE.includes(h.m[1].toLowerCase()) ? ' ' + h.m[2] : ''; // „Freitagabend“, „morgen Abend“: „abends“ bleibt
+      text = text.slice(0, h.a).replace(lead, ' ') + (tail + text.slice(h.b)).replace(/^\s+(abend|morgen|vormittag|mittag|nachmittag)(?=[\s,.;:!?])/i, (_, w) => ` ${w.toLowerCase()}s`) + ' ';
+    }
+    text = tidy(text);
+    // „Morgen muss ich zum Arzt“ wird „Ich muss zum Arzt“, „Morgen ist Training“ wird „Training“
+    if (hits.some(h => !t.slice(0, h.a).replace(lead, '').trim())) text = text.replace(/^([a-zäöüß]+)\s+(ich|wir)(?=\s)/, '$2 $1').replace(/^(?:ist|sind)\s+/, '');
+  }
+  text = text.trim();
+  return { text: text ? text[0].toUpperCase() + text.slice(1) : input.trim(), start: dkey(day) };
 }
 
 const dueText = ms => {
@@ -104,6 +160,12 @@ Object.assign(ACT, {
 editor.addEventListener('change', e => {
   if (e.target.id !== 'due') return;
   const i = ed.i, s = sheet(i.sheet);
-  i.due = +new Date(e.target.value) || 0; i.start = startFor(s, i.due); i.edited = Date.now();
-  keep(); drawDue();
+  i.due = +new Date(e.target.value) || 0; if (i.due) i.start = startFor(s, i.due); i.edited = Date.now();
+  keep(); drawDue(); drawPlace();
+});
+editor.addEventListener('change', e => { // Tag ändern; leer = „Demnächst“ ohne Datum
+  if (e.target.id !== 'day') return;
+  const i = ed.i, v = e.target.value;
+  i.start = !v ? SOME : v < startOf('home') ? startOf('home') : v; i.edited = Date.now();
+  keep(); drawPlace();
 });

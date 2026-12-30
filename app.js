@@ -5,22 +5,24 @@ const BASE = [
   { id: 'tag', name: 'Tag', type: 'list', period: 'day' },
   { id: 'woche', name: 'Woche', type: 'list', period: 'week' },
   { id: 'jahr', name: 'Jahr', type: 'list', period: 'year' },
-  { id: 'ideen', name: 'Ideen', type: 'notes' },
+  { id: 'gedanken', name: 'Gedanken', type: 'notes' },
 ];
+const DAYS = { home: 'Heute', morgen: 'Morgen', demnaechst: 'Demnächst' }; // drei Ansichten auf das Sheet „tag“, getrennt nach Datum
+const SOME = '9999-12-31'; // „Demnächst“ ohne festes Datum
 const HINT = {
-  tag: 'Was steht heute an?', woche: 'Was steht diese Woche an?',
-  jahr: 'Dein Plan fürs Jahr?', ideen: 'Was fällt dir ein?',
+  home: 'Was steht heute an?', morgen: 'Was steht morgen an?', demnaechst: 'Was steht später an?', woche: 'Was steht diese Woche an?',
+  jahr: 'Dein Plan fürs Jahr?', gedanken: 'Was geht dir durch den Kopf?',
 };
 const $ = s => document.querySelector(s);
 const main = $('#main'), editor = $('#editor'), box = $('#box');
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const ICON = {
-  home: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
-  tag: 'M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5',
-  woche: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4',
+  home: 'M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5',
+  morgen: 'M3 17h18M7 17a5 5 0 0 1 10 0M12 5v4M4.500 10.500L6 12M19.500 10.500L18 12M8 21h8',
+  demnaechst: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4', woche: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 15h8',
   jahr: 'M5 21V4h13l-3 4.5 3 4.5H5',
-  ideen: 'M9 18h6M10 21h4M8 15a6.5 6.5 0 1 1 8 0v0H8z',
+  gedanken: 'M7 16a4 4 0 0 1-.5-8A5.500 5.500 0 0 1 17 7a4.500 4.500 0 0 1 0 9zM8 19.500h.01M5 22h.01',
   list: 'M4 6l1.5 1.5L8 5M4 13l1.5 1.5L8 12M12 6.5h8M12 13.5h8M12 20h8M5 20h1',
   notes: 'M6 3h8l4 4v14H6zM9 12h6M9 16h6',
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5L21 21',
@@ -45,12 +47,13 @@ const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d
 const sheetIcon = s => icon(ICON[s.id] && BASE.some(b => b.id === s.id) ? s.id : PICK[s.icon] ? 's-' + s.icon : s.type);
 
 /* ---------- Speichern ---------- */
-function clean(raw) { // prüft gespeicherte oder zurückgeholte Daten
+function clean(raw) { // prüft gespeicherte oder zurückgeholte Daten. Das frühere Sheet „ideen“ steckt jetzt in „gedanken“.
   const own = (Array.isArray(raw?.sheets) ? raw.sheets : [])
-    .filter(s => s && s.id && s.name && !BASE.some(b => b.id === s.id))
+    .filter(s => s && s.id && s.name && s.id !== 'ideen' && !BASE.some(b => b.id === s.id))
     .map(s => ({ id: String(s.id), name: String(s.name).slice(0, 40), type: s.type === 'notes' ? 'notes' : 'list', icon: Object.hasOwn(PICK, s.icon) ? s.icon : '' }));
   const sheets = [...BASE, ...own];
   const items = (Array.isArray(raw?.items) ? raw.items : [])
+    .map(i => i?.sheet === 'ideen' ? { ...i, sheet: 'gedanken' } : i)
     .filter(i => i && i.id && typeof i.text === 'string' && sheets.some(s => s.id === i.sheet))
     .map(i => ({
       id: String(i.id), sheet: i.sheet, text: i.text, star: !!i.star, done: Number(i.done) || 0,
@@ -69,6 +72,9 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
   catch { toast('Speichern hat nicht geklappt. Der Speicher ist voll oder gesperrt.'); return false; }
 }
+const EXTRA = 'klartext-wochejahr'; // Woche und Jahr zeigen: „an“, „aus“ oder noch nicht gewählt
+const extra = () => (localStorage.getItem(EXTRA) || (state.items.some(i => !i.done && ['woche', 'jahr'].includes(i.sheet)) ? 'an' : 'aus')) === 'an';
+const more = () => state.sheets.filter(s => !['tag', 'gedanken'].includes(s.id) && (extra() || !['woche', 'jahr'].includes(s.id)));
 const sheet = id => state.sheets.find(s => s.id === id);
 const item = id => state.items.find(i => i.id === id);
 
@@ -97,7 +103,7 @@ function when(s, step = 0) {
   return s.type === 'notes' ? 'Notizen' : 'Liste';
 }
 const steps = s => ({
-  day: ['Heute', 'Ab morgen'], week: ['Diese Woche', 'Ab nächster Woche'],
+  week: ['Diese Woche', 'Ab nächster Woche'],
   year: [String(begin('year').getFullYear()), 'Ab ' + begin('year', 1).getFullYear()],
 })[s.period];
 function since(i, s) { // offen geblieben aus einem früheren Zeitraum
@@ -116,7 +122,7 @@ function split(s) {
   const cur = dkey(begin(s.period)), from = +begin(s.period);
   const low = i => i.done && !fresh.has(i.id) ? 1 : 0;
   const sort = l => l.sort((a, b) => low(a) - low(b) || (low(a) ? b.done - a.done : b.star - a.star || a.made - b.made));
-  const later = i => s.period && i.start > cur;
+  const later = i => s.period && i.start > cur && !(i.done && i.done < from);
   return {
     now: sort(all.filter(i => !later(i) && (!i.done || i.done >= from))),
     next: sort(all.filter(later)).sort((a, b) => a.start.localeCompare(b.start)),
@@ -128,77 +134,99 @@ const startFor = (s, due, st = 0) => { // ein Punkt mit Erinnerung liegt an dem 
   const cur = dkey(begin(s.period, st)), d = due ? dkey(begin(s.period, 0, new Date(due))) : cur;
   return due && d > dkey(begin(s.period)) ? d : due ? dkey(begin(s.period)) : cur;
 };
+const startOf = v => v === 'demnaechst' ? SOME : dkey(begin('day', v === 'morgen' ? 1 : 0));
+const place = i => i.start <= startOf('home') ? 'home' : i.start === startOf('morgen') ? 'morgen' : 'demnaechst';
+const dayItems = v => { const p = split(sheet('tag')); return v === 'home' ? p.now : p.next.filter(i => place(i) === v); };
+const dayText = start => { // „Di., 26. Januar“, das Jahr nur, wenn es noch lange hin ist
+  const d = new Date(start + 'T12:00'), o = { weekday: 'short', day: 'numeric', month: 'long' };
+  if (d - Date.now() > 300 * 864e5) o.year = 'numeric';
+  return fmt(d, o);
+};
+const placeName = i => i.sheet !== 'tag' ? sheet(i.sheet).name : DAYS[place(i)] + (place(i) === 'demnaechst' && i.start !== SOME ? ', ' + dayText(i.start) : '');
 const open = l => l.filter(i => !i.done).length;
 
 /* ---------- Ansichten ---------- */
-let view = 'home', step = 0, target = 'tag', query = '';
+let view = 'home', step = 0, query = '';
+const cur = () => sheet(DAYS[view] ? 'tag' : view);
 function go(v) {
   view = v; step = 0; fresh.clear();
-  if (v === 'home') target = 'tag';
   render(); main.scrollTop = 0;
 }
 function render() {
   micOff();
-  if (view !== 'home' && view !== 'search' && view !== 'rueckblick' && !sheet(view)) view = 'home';
+  if (!DAYS[view] && view !== 'search' && view !== 'rueckblick' && !sheet(view)) view = 'home';
   main.className = view === 'home' ? 'home' : '';
-  main.innerHTML = view === 'home' ? vHome() : view === 'search' ? vSearch() : view === 'rueckblick' ? vReview() : vSheet(sheet(view));
+  main.innerHTML = DAYS[view] ? vDay() : view === 'search' ? vSearch() : view === 'rueckblick' ? vReview() : vSheet(sheet(view));
   refresh();
 }
 function refresh() { // erneuert nur die Inhalte, das Eingabefeld (und die Tastatur) bleibt
   drawNav();
   const body = $('#body');
-  if (view === 'home') body.innerHTML = tiles();
+  if (DAYS[view]) { drawDay(); body.innerHTML = dayList(); }
   else if (view === 'search') body.innerHTML = hits();
   else if (view === 'rueckblick') body.innerHTML = review();
   else { drawHead(sheet(view)); body.innerHTML = list(sheet(view)); }
 }
 function drawNav() {
-  const tab = (id, ic, name, n, extra) => `<button data-act="go" data-id="${esc(id)}" class="${extra ? 'extra' : ''}" ${view === id || (id === 'home' && extra === undefined && !sheet(view)) ? 'aria-current="page"' : ''}>
+  const tab = (id, ic, name, n, cls = '') => `<button data-act="go" data-id="${esc(id)}" class="${cls}" ${view === id || (id === 'home' && ['search', 'rueckblick'].includes(view)) ? 'aria-current="page"' : ''}>
     ${ic}<span>${esc(name)}</span>${n ? `<b>${n}</b>` : ''}</button>`;
   $('#nav').innerHTML = `<div class="logo"><svg viewBox="78 90 344 308" aria-hidden="true"><path d="M96 158l38 38 70-80M96 330l38 38 70-80M252 164h168M252 336h168"/></svg>Reminder</div>`
-    + tab('home', icon('home'), 'Übersicht')
-    + state.sheets.map(s => tab(s.id, sheetIcon(s), s.name, s.type === 'list' ? open(split(s).now) : 0, !BASE.some(b => b.id === s.id))).join('');
+    + Object.keys(DAYS).map(v => tab(v, icon(v), DAYS[v], open(dayItems(v)), v === 'home' ? '' : 'calm')).join('')
+    + tab('gedanken', icon('gedanken'), 'Gedanken')
+    + more().map(s => tab(s.id, sheetIcon(s), s.name, s.type === 'list' ? open(split(s).now) : 0, 'extra calm')).join('');
 }
 const micBtn = sel => `<button type="button" class="mic" data-act="mic" data-id="${sel}" aria-pressed="false" aria-label="Einsprechen">${icon('mic')}</button>`;
 const composer = (hint, notes) => `<form id="add"><textarea id="new" rows="1" placeholder="${esc(hint)}" aria-label="${esc(hint)}" enterkeyhint="done"></textarea>${micBtn('#new')}
   <button class="plus" aria-label="${notes ? 'Notiz anlegen' : 'Eintragen'}">${icon('plus')}</button></form>`;
 
-function vHome() {
-  return `<header><div><p class="when">${esc(fmt(new Date(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>Übersicht</h1></div>
+// Heute, Morgen, Demnächst: gleicher Aufbau, damit der Wechsel um Mitternacht das Eingabefeld nicht stört
+function vDay() {
+  return `<header><div><p class="when" id="when"></p><h1 id="title"></h1></div>
     <div class="tools"><button data-act="go" data-id="search" aria-label="Suchen">${icon('search')}</button><button data-act="menu" aria-label="Mehr">${icon('more')}</button></div></header>
-    <div class="dock">${composer(hint(sheet(target)))}<div class="chips" id="target" role="group" aria-label="In welches Sheet?">${chips()}</div></div><div id="body"></div>`;
+    <div class="dock">${composer(HINT[view])}</div><div id="body"></div>`;
+}
+function drawDay() {
+  main.className = view === 'home' ? 'home' : '';
+  $('#title').textContent = DAYS[view];
+  $('#when').textContent = (view === 'demnaechst' ? 'ab ' : '') + fmt(begin('day', Object.keys(DAYS).indexOf(view)), { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#new').placeholder = HINT[view]; $('#new').setAttribute('aria-label', HINT[view]);
+}
+function dayList() {
+  const l = dayItems(view), s = sheet('tag'), ul = x => `<ul>${x.map(i => row(i, s)).join('')}</ul>`;
+  if (view === 'home') {
+    const n = open(l);
+    return `<section class="hero">${l.length ? `<p class="n">${n ? `<b>${n}</b> offen` : 'Alles erledigt'}</p>${ul(l)}` : '<p class="none">Für heute steht nichts an. Tippe oben etwas ein oder sprich es ein.</p>'}</section>${oldList(s)}${tiles()}`;
+  }
+  if (view === 'morgen') return l.length ? ul(l) : '<p class="empty">Für morgen ist noch nichts geplant.</p>';
+  const days = [...new Set(l.map(i => i.start))]; // schon nach Datum sortiert, „ohne Datum“ steht am Ende
+  return l.length ? days.map(d => `<h2 class="day">${d === SOME ? 'Ohne Datum' : esc(dayText(d))}</h2>${ul(l.filter(i => i.start === d))}`).join('')
+    : '<p class="empty">Hier sammelt sich alles, was nach morgen kommt. Nenne einfach das Datum, zum Beispiel „Arzttermin am 26. Januar“ oder „Reifen wechseln in 2 Wochen“.</p>';
 }
 const hint = s => HINT[s.id] || (s.type === 'notes' ? 'Neue Notiz …' : 'Neuer Punkt …');
-const chips = () => state.sheets.map(s => `<button type="button" data-act="target" data-id="${esc(s.id)}" aria-pressed="${s.id === target}">${esc(s.name)}</button>`).join('');
 const first = t => t.trim().split('\n')[0];
-function tiles() {
+function tiles() { // alles, was nicht unten in der Leiste steht
   const one = s => {
     const { now } = split(s), n = s.type === 'list' ? open(now) : now.length;
     const word = s.type === 'list' ? (n ? 'offen' : now.length ? 'alles erledigt' : 'leer') : n === 1 ? 'Notiz' : n ? 'Notizen' : 'leer';
-    const top = `<button class="open" data-act="go" data-id="${esc(s.id)}"><span class="name">${sheetIcon(s)}${esc(s.name)}</span><span class="n">${n ? `<b>${n}</b> ` : ''}${word}</span></button>`;
-    if (s.id === target) { // großer roter Kasten: das oben gewählte Sheet
-      const shown = now.filter(i => !i.done || fresh.has(i.id));
-      const none = now.length ? 'Hier ist alles erledigt.' : 'Noch leer. Oben eintippen und los.';
-      return `<section class="tile hero">${top}${shown.length ? `<ul>${shown.slice(0, 6).map(i => row(i, s)).join('')}</ul>` : `<p class="none">${none}</p>`}
-        ${shown.length > 6 ? `<button class="rest" data-act="go" data-id="${esc(s.id)}">${shown.length - 6} weitere ansehen</button>` : ''}</section>`;
-    }
     const peek = now.filter(i => !i.done).slice(0, 3);
-    return `<section class="tile">${top}${peek.length ? `<div class="peek">${peek.map(i => `<p>${esc(first(i.text))}</p>`).join('')}</div>` : ''}</section>`;
+    return `<section class="tile"><button class="open" data-act="go" data-id="${esc(s.id)}"><span class="name">${sheetIcon(s)}${esc(s.name)}</span><span class="n">${n ? `<b>${n}</b> ` : ''}${word}</span></button>
+      ${peek.length ? `<div class="peek">${peek.map(i => `<p>${esc(first(i.text))}</p>`).join('')}</div>` : ''}</section>`;
   };
-  return `<div class="tiles">${reviewDay() ? reviewTile() : ''}${[sheet(target), ...state.sheets.filter(s => s.id !== target)].map(one).join('')}<button class="tile new" data-act="newsheet">${icon('plus')}Neues Sheet</button>${reviewDay() ? '' : reviewTile()}</div>`;
+  return `<div class="tiles">${reviewDay() ? reviewTile() : ''}${more().map(one).join('')}<button class="tile new" data-act="newsheet">${icon('plus')}Neues Sheet</button>${reviewDay() ? '' : reviewTile()}</div>`;
 }
+const seg = st => st.map((t, n) => `<button data-act="step" data-id="${n}" aria-pressed="${n === step}">${t}</button>`).join('');
 function vSheet(s) {
   const own = !BASE.some(b => b.id === s.id), st = steps(s);
-  return `<header>${own ? `<button class="back" data-act="go" data-id="home" aria-label="Zurück zur Übersicht">${icon('back')}</button>` : ''}
+  return `<header>${s.id !== 'gedanken' ? `<button class="back" data-act="go" data-id="home" aria-label="Zurück zu Heute">${icon('back')}</button>` : ''}
     <div><p class="when" id="when"></p><h1>${esc(s.name)}</h1></div>
     <div class="tools"><span id="score"></span>${own ? `<button data-act="editsheet" aria-label="Sheet bearbeiten">${icon('more')}</button>` : ''}</div></header><div id="bar"><i></i></div>
-    <div class="dock">${st ? `<div class="seg" role="group" aria-label="Zeitraum">${st.map((t, n) => `<button data-act="step" data-id="${n}" aria-pressed="${n === step}">${t}</button>`).join('')}</div>` : ''}
+    <div class="dock">${st ? `<div class="seg" role="group" aria-label="Zeitraum">${seg(st)}</div>` : ''}
     ${composer(hint(s), s.type === 'notes')}</div><div id="body"></div>`;
 }
 function drawHead(s) {
   const p = split(s), l = step ? p.next : p.now, done = l.length - open(l);
   $('#when').textContent = (step ? 'ab ' : '') + when(s, step);
-  if (s.period) $('#new').placeholder = step ? { day: 'Was steht morgen an?', week: 'Was kommt danach?', year: 'Dein Plan fürs neue Jahr?' }[s.period] : HINT[s.id];
+  if (s.period) $('#new').placeholder = step ? { week: 'Was kommt danach?', year: 'Dein Plan fürs neue Jahr?' }[s.period] : HINT[s.id];
   $('#score').textContent = s.type === 'list' && l.length ? `${done}/${l.length}` : '';
   $('#score').title = `${done} von ${l.length} erledigt`;
   $('#bar').hidden = s.type === 'notes';
@@ -217,37 +245,43 @@ function card(i, name) {
   return `<button class="card ${i.star ? 'star' : ''} ${i.done ? 'done' : ''}" data-act="edit" data-id="${esc(i.id)}" data-row="${esc(i.id)}"><strong>${esc(t)}</strong>${rest ? `<p>${esc(rest)}</p>` : ''}
     ${bell(i)}<small>${i.star ? icon('star') : ''}${esc(name || fmt(new Date(i.made), { day: 'numeric', month: 'short', year: 'numeric' }))}</small></button>`;
 }
+const oldList = s => {
+  const { old } = split(s);
+  return old.length ? `<details><summary>Früher erledigt (${old.length})</summary><ul>${old.slice(0, 200).map(i => row(i, s)).join('')}</ul>
+    <button class="btn ghost" data-act="clear">Früher Erledigtes löschen</button></details>` : '';
+};
 function list(s) {
   const p = split(s), l = step ? p.next : p.now;
   if (s.type === 'notes') return l.length ? `<div class="cards">${l.map(i => card(i)).join('')}</div>`
     : `<p class="empty">Noch leer. Tippe oben einen Gedanken ein, oder drück direkt auf das Plus für eine längere Notiz.</p>`;
-  const old = !step && p.old.length ? `<details><summary>Früher erledigt (${p.old.length})</summary><ul>${p.old.slice(0, 200).map(i => row(i, s)).join('')}</ul>
-    <button class="btn ghost" data-act="clear">Früher Erledigtes löschen</button></details>` : '';
   return (l.length ? `<ul>${l.map(i => row(i, s)).join('')}</ul>`
-    : `<p class="empty">${step ? `Für ${s.period === 'day' ? 'morgen' : s.period === 'week' ? 'nächste Woche' : begin('year', 1).getFullYear()} ist noch nichts geplant.` : 'Noch leer. Tippe oben deinen ersten Punkt ein.'}<br>Mehrere Zeilen auf einmal einfügen geht auch: Jede Zeile wird ein eigener Punkt.</p>`) + old;
+    : `<p class="empty">${step ? `Für ${s.period === 'week' ? 'nächste Woche' : begin('year', 1).getFullYear()} ist noch nichts geplant.` : 'Noch leer. Tippe oben deinen ersten Punkt ein.'}<br>Mehrere Zeilen auf einmal einfügen geht auch: Jede Zeile wird ein eigener Punkt.</p>`) + (step ? '' : oldList(s));
 }
-const vSearch = () => `<header><button class="back" data-act="go" data-id="home" aria-label="Zurück zur Übersicht">${icon('back')}</button><div><h1>Suchen</h1></div></header>
+const vSearch = () => `<header><button class="back" data-act="go" data-id="home" aria-label="Zurück zu Heute">${icon('back')}</button><div><h1>Suchen</h1></div></header>
   <div class="dock"><div class="field"><input id="q" type="search" placeholder="In allen Sheets suchen" aria-label="In allen Sheets suchen" autocomplete="off" value="${esc(query)}">${micBtn('#q')}</div></div><div id="body"></div>`;
 function hits() {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return '';
   const f = state.items.filter(i => words.every(w => i.text.toLowerCase().includes(w))).sort((a, b) => b.made - a.made).slice(0, 100);
-  return f.length ? `<div class="cards">${f.map(i => card(i, sheet(i.sheet).name + (i.done ? ', erledigt' : ''))).join('')}</div>` : '<p class="empty">Nichts gefunden.</p>';
+  return f.length ? `<div class="cards">${f.map(i => card(i, placeName(i) + (i.done ? ', erledigt' : ''))).join('')}</div>` : '<p class="empty">Nichts gefunden.</p>';
 }
 
 /* ---------- Eintragen ---------- */
-const make = (s, text, st = 0, n = 0, due = 0) => ({ id: uid(), sheet: s.id, text, star: false, done: 0, due, sent: 0, start: startFor(s, due, st), made: Date.now() + n, edited: Date.now() });
+const make = (s, text, start = startFor(s), n = 0, due = 0) => ({ id: uid(), sheet: s.id, text, star: false, done: 0, due, sent: 0, start, made: Date.now() + n, edited: Date.now() });
 function add() {
   if (micFinish('#new', add)) return;
-  micOff();
-  const f = $('#new'), s = sheet(view === 'home' ? target : view), txt = f.value.trim();
-  if (!txt) { if (s.type === 'notes' && view !== 'home') openEditor(make(s, ''), true); else f.focus(); return; }
+  micOff(); newDay();
+  const f = $('#new'), s = cur(), day = !!DAYS[view], txt = f.value.trim();
+  if (!txt) { if (s.type === 'notes') openEditor(make(s, ''), true); else f.focus(); return; }
   const parts = s.type === 'notes' ? [txt]
     : txt.split('\n').map(l => l.replace(/^\s*(?:[-*•◦–]\s+)?(?:\[[ xX]?\]\s*)?/, '').trim()).filter(Boolean);
-  const st = view === 'home' ? 0 : step, asks = [];
+  const asks = [];
   const neu = parts.map((t, n) => {
-    const r = t.includes('\n') ? null : readReminder(t, st && s.period === 'day' ? 1 : 0);
-    const i = make(s, r ? r.text : t, st, n, r?.due);
+    const r = t.includes('\n') ? null : readReminder(t, view === 'morgen' ? 1 : 0);
+    const to = r?.due && s.type === 'notes' ? sheet('tag') : s; // Erinnerungen gehören zu ihrem Tag, auch wenn sie bei den Gedanken eingesprochen werden
+    const d = !r && day ? readDay(t) : null;
+    const start = to.id !== 'tag' ? startFor(to, r?.due, step) : r?.due ? startFor(to, r.due) : d ? d.start : startOf(view);
+    const i = make(to, r ? r.text : d ? d.text : t, start, n, r?.due);
     if (r) asks.push({ i, gone: r.gone });
     return i;
   });
@@ -259,10 +293,14 @@ function add() {
   if (el) { el.classList.add('neu'); el.scrollIntoView({ block: 'nearest' }); }
   if (asks.length === 1) {
     const { i, gone } = asks[0];
-    if (i.due) { toast(`Steht in „${s.name}“, ${dueText(i.due)}`); send(i); }
+    if (i.due) { toast(`Steht bei „${i.sheet === 'tag' ? DAYS[place(i)] : sheet(i.sheet).name}“, ${dueText(i.due)}`); send(i); }
     else { openEditor(i, false); toast(gone ? 'Der Zeitpunkt ist schon vorbei. Wähle einen neuen.' : 'Wann soll ich dich erinnern?'); }
   } else if (asks.length) toast('Mehrere Erinnerungen: Tippe jede einmal an, um sie zu senden.');
-  else if (view === 'home') toast(`${neu.length > 1 ? neu.length + ' Punkte' : 'Steht'} in „${s.name}“`);
+  else if (day) {
+    const away = neu.filter(i => place(i) !== view);
+    if (neu.length === 1 && away.length) toast(`Steht bei „${placeName(neu[0])}“`, () => { if (item(neu[0].id)) openEditor(neu[0], false); }, 'Ändern');
+    else if (away.length) toast(`${neu.length} Punkte eingetragen, ${away.length} davon für andere Tage`);
+  }
 }
 function grow(f) { if (!f.value) { f.style.height = ''; return; } f.style.height = 'auto'; f.style.height = Math.min(f.scrollHeight, 160) + 'px'; }
 function tick(id) {
@@ -288,9 +326,17 @@ function drawEditor() {
   editor.innerHTML = `<div class="edtop"><button class="btn" data-act="edclose">Fertig</button><span></span>
       ${micBtn('#ed')}<button data-act="edstar" aria-pressed="${i.star}" aria-label="Wichtig">${icon('star')}</button><button data-act="eddel" aria-label="Löschen">${icon('trash')}</button></div>
     <textarea id="ed" aria-label="Text" placeholder="${s.type === 'notes' ? 'Erste Zeile ist die Überschrift' : 'Text'}">${esc(i.text)}</textarea>
-    <label class="lbl" for="due">Erinnern am</label><div class="duebox"><input type="datetime-local" id="due" value="${i.due ? localISO(i.due) : ''}"><div id="duesend"></div></div>
-    <p class="lbl">Liegt in</p><div class="chips" role="group" aria-label="Sheet wechseln">${state.sheets.map(x => `<button data-act="edmove" data-id="${esc(x.id)}" aria-pressed="${x.id === i.sheet}">${esc(x.name)}</button>`).join('')}</div>`;
-  drawDue();
+    <div class="dates" id="dayrow"><label class="lbl" for="day">Steht an am</label><input type="date" id="day"></div>
+    <div class="dates"><label class="lbl" for="due">Erinnern am</label><input type="datetime-local" id="due" value="${i.due ? localISO(i.due) : ''}"></div><div id="duesend"></div>
+    <p class="lbl">Liegt in</p><div class="chips" id="places" role="group" aria-label="Verschieben"></div>`;
+  drawDue(); drawPlace();
+}
+function drawPlace() {
+  const { i } = ed, now = i.sheet === 'tag' ? place(i) : i.sheet;
+  const all = [...Object.entries(DAYS), ...state.sheets.filter(s => s.id === 'gedanken' || s.id === now || more().includes(s)).map(s => [s.id, s.name])];
+  $('#places').innerHTML = all.map(([id, name]) => `<button data-act="edmove" data-id="${esc(id)}" aria-pressed="${id === now}">${esc(name)}</button>`).join('');
+  $('#dayrow').hidden = i.sheet !== 'tag';
+  $('#day').value = i.start === SOME ? '' : i.start;
 }
 function drawDue() {
   const { i } = ed;
@@ -368,15 +414,11 @@ $('#file').addEventListener('change', async e => {
 /* ---------- Bedienung ---------- */
 const ACT = {
   go: id => { if (id === 'search') query = ''; go(id); if (id === 'search') $('#q').focus(); },
-  target: id => { // Auswahl in der Übersicht: Kasten und Eingabefeld wechseln mit
-    target = id; fresh.clear(); $('#new').placeholder = hint(sheet(id)); $('#new').setAttribute('aria-label', hint(sheet(id)));
-    document.querySelectorAll('#target button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id)); refresh();
-  },
   step: id => { step = +id; fresh.clear(); document.querySelectorAll('.seg button').forEach((b, n) => b.setAttribute('aria-pressed', n === step)); refresh(); },
   tick, edit: id => openEditor(item(id)),
   clear: () => {
-    const s = sheet(view), old = split(s).old;
-    ask('Endgültig löschen?', `${old.length} früher erledigte ${old.length === 1 ? 'Punkt wird' : 'Punkte werden'} aus „${s.name}“ gelöscht.`, 'Löschen', () => {
+    const s = cur(), old = split(s).old;
+    ask('Endgültig löschen?', `${old.length} früher erledigte ${old.length === 1 ? 'Punkt wird' : 'Punkte werden'} aus ${s.id === 'tag' ? 'deinen Tagen' : `„${s.name}“`} gelöscht.`, 'Löschen', () => {
       state.items = state.items.filter(i => !old.includes(i)); save(); refresh();
     });
   },
@@ -385,24 +427,27 @@ const ACT = {
     const s = sheet(view), n = state.items.filter(i => i.sheet === s.id).length;
     ask(`„${s.name}“ löschen?`, n ? `${n === 1 ? 'Der eine Eintrag' : `Alle ${n} Einträge`} darin ${n === 1 ? 'wird' : 'werden'} auch gelöscht. Das lässt sich nicht rückgängig machen.` : 'Das Sheet ist leer.', 'Löschen', () => {
       state.items = state.items.filter(i => i.sheet !== s.id); state.sheets = state.sheets.filter(x => x !== s);
-      if (target === s.id) target = 'tag';
       save(); go('home');
     });
   },
   menu: () => show(`<h2>Erinnerungen und Einsprechen</h2><p>„Erinnere mich“ mit Datum dazuschreiben, und der Punkt landet auch in Apples Erinnerungen.</p>
-    <div class="stack gap"><button class="btn ghost" data-act="reminders">${linked() ? 'Verbindung ansehen' : 'Mit Erinnerungen verbinden'}</button><button class="btn ghost" data-act="talk">Einsprechen einrichten</button></div><h2>Sicherung</h2><p>Deine Einträge liegen nur auf diesem Gerät. Speichere ab und zu eine Sicherung, damit nichts verloren geht.</p>
+    <div class="stack gap"><button class="btn ghost" data-act="reminders">${linked() ? 'Verbindung ansehen' : 'Mit Erinnerungen verbinden'}</button><button class="btn ghost" data-act="talk">Einsprechen einrichten</button></div><h2>Woche und Jahr</h2><p>Zwei weitere Listen. ${extra() ? 'Sie stehen unter „Heute“. Beim Ausblenden wird nichts gelöscht.' : 'Sie sind gerade ausgeblendet.'}</p>
+    <div class="stack gap"><button class="btn ghost" data-act="extra">${extra() ? 'Ausblenden' : 'Anzeigen'}</button></div><h2>Sicherung</h2><p>Deine Einträge liegen nur auf diesem Gerät. Speichere ab und zu eine Sicherung, damit nichts verloren geht.</p>
     <div class="stack"><button class="btn" data-act="backup">Sicherung speichern</button><button class="btn ghost" data-act="restore">Sicherung zurückholen</button><button class="btn ghost" data-act="close">Schließen</button></div>`),
+  extra: () => { localStorage.setItem(EXTRA, extra() ? 'aus' : 'an'); box.close(); render(); toast(extra() ? 'Woche und Jahr stehen jetzt unter „Heute“' : 'Woche und Jahr sind ausgeblendet'); },
   backup, restore: () => $('#file').click(),
   close: () => box.close(), yes: () => { const f = yes; yes = null; box.close(); f?.(); },
   edclose: () => { if (!micFinish('#ed', closeEditor)) closeEditor(); },
   edstar: () => { ed.i.star = !ed.i.star; ed.i.edited = Date.now(); keep(); editor.querySelector('[data-act=edstar]').setAttribute('aria-pressed', ed.i.star); },
   eddel: () => { micOff(); const e = ed; ed = null; editor.close(); if (!e.neu) remove(e.i, e.i.text.trim() ? e.i.text : e.before); },
   edmove: id => {
-    const s = sheet(id), i = ed.i;
-    if (i.sheet === id) return;
-    i.sheet = id; i.start = startFor(s, i.due); i.edited = Date.now();
+    const i = ed.i, s = sheet(DAYS[id] ? 'tag' : id);
+    if (id === (i.sheet === 'tag' ? place(i) : i.sheet)) return;
+    i.sheet = s.id; i.edited = Date.now();
+    i.start = !DAYS[id] ? startFor(s, i.due) : startOf(id);
+    if (id === 'demnaechst' && i.due && startFor(s, i.due) > startOf('morgen')) i.start = startFor(s, i.due);
     if (s.type === 'notes') i.done = 0;
-    keep(); editor.querySelectorAll('[data-act=edmove]').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
+    keep(); drawPlace();
   },
 };
 document.addEventListener('click', e => {
@@ -431,8 +476,15 @@ document.addEventListener('input', e => {
 /* ---------- Start ---------- */
 let today = dkey(new Date());
 function newDay() { // nach Mitternacht oder beim Zurückkommen auf den neuen Tag umstellen
-  if (today === dkey(new Date()) || ed || box.open || mic || $('#new')?.value) return;
-  today = dkey(new Date()); fresh.clear(); render();
+  if (today === dkey(new Date()) || ed || box.open || mic) return;
+  const s = sheet(view), old = new Date(today + 'T12:00');
+  today = dkey(new Date()); fresh.clear();
+  // „Morgen“ war offen: Der geplante Tag ist jetzt heute, also dorthin wechseln (ebenso Woche und Jahr)
+  if (view === 'morgen') view = 'home';
+  else if (step && s?.period && +begin(s.period, 0, old) !== +begin(s.period)) step = 0;
+  if (!$('#new')?.value) return render();
+  if (s?.period) $('.seg').innerHTML = seg(steps(s)); // gerade wird getippt: Feld und Tastatur bleiben
+  refresh();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) newDay(); });
 setInterval(newDay, 30000);
